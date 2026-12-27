@@ -58,3 +58,13 @@ Ví dụ nội dung POST /ask
     {"input":"Trả lời ngắn gọn 2 + 2 bằng bao nhiêu?","session":"du-an-a"}
 
 Các phiên khác nhau có thể chạy đồng thời. Yêu cầu trùng phiên đang chạy trả 409. Giới hạn 128 KiB và 180 giây. HTTP 429 khi hết hạn mức, retryAt là thời điểm dự kiến nếu có dữ liệu. HTTP 503 khi thiếu dữ liệu. HTTP 502 khi CLI lỗi, 504 khi quá giờ. Dùng CODEX_RELAY_MODEL trên Windows để chỉ định model được tài khoản hỗ trợ, hoặc để mặc định của CLI.
+
+## Tự khởi động khi đăng nhập Windows
+
+Trong PowerShell, chạy từ thư mục repo. Tính năng này chỉ áp dụng cho người dùng hiện tại. WSL dùng chung tiến trình Windows.
+
+    ./startup.ps1 Enable
+    ./startup.ps1 Status
+    ./startup.ps1 Disable
+
+Enable tạo lối tắt trong thư mục Startup và kiểm tra relay ngay. Chạy lại lệnh này vẫn giữ một lối tắt duy nhất. Status chỉ đọc trạng thái cài đặt. Disable gỡ lối tắt và giữ các phiên đang chạy. Nếu cần chuyển thư mục repo hoặc đổi đường dẫn Node.js, hãy chạy Disable trước. Script từ chối ghi đè hoặc xóa lối tắt khác trùng tên.
