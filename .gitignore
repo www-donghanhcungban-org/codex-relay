@@ -3,3 +3,18 @@
 node_modules/
 auth.json
 *.key
+
+# Local account state, quota snapshots and session assignments
+.codex*/
+**/profiles/
+**/sessions/
+**/quota/
+*.json
+!package.json
+!package-lock.json
+*.jsonl
+*.sqlite*
+*.pem
+*.pfx
+*.bak
+*.before-relay
