@@ -1,3 +1,4 @@
+import {quotaCache,resumeTime} from './cache.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
@@ -33,8 +34,7 @@ export function pick(rows,active) {
 }
 
 export function retryAt(rows) {
-  const times = rows.filter(x=>!x.error).map(x=>[x.hour,x.week].filter(w=>!w.left))
-    .filter(ws=>ws.length && ws.every(w=>w.reset)).map(ws=>Math.max(...ws.map(w=>w.reset)))
+  const times=rows.map(row=>row.retryAt??resumeTime(row)).filter(t=>Number.isInteger(t)&&t>0)
   return times.length ? Math.min(...times) : null
 }
 
@@ -77,7 +77,8 @@ function quota(name) {
 export async function snapshot() {
   const dirs=fs.existsSync(profiles)?fs.readdirSync(profiles,{withFileTypes:true}):[]
   const names=['default',...dirs.filter(d=>d.isDirectory() && /^[a-zA-Z0-9_-]{1,40}$/.test(d.name) && d.name!=='default').map(d=>d.name)]
-  const rows=await Promise.all(names.map(quota))
+  const cached=quotaCache(path.join(os.homedir(),'.codex-relay','quota'))
+  const rows=await Promise.all(names.map(name=>cached(name,quota)))
   let active
   try { active=fs.readFileSync(path.join(root,'active'),'utf8').trim() } catch {}
   return {rows,selected:pick(rows,active)?.name??null,retryAt:retryAt(rows)}
