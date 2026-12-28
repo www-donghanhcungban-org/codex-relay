@@ -1,0 +1,9 @@
+# Mẫu tùy chọn cho Codex CLI. Chỉ dùng trong môi trường tin cậy.
+# Khi áp dụng, thay các khóa tương ứng ở đầu config.toml của hồ sơ.
+# Hai dòng cuối cho phép chạy lệnh ngoài sandbox mà không hỏi lại.
+# Quyền này có hiệu lực trên toàn hồ sơ, kể cả ngoài thư mục dự án.
+model = "gpt-6.3-astra"
+model_reasoning_effort = "medium"
+service_tier = "fast"
+approval_policy = "never"
+sandbox_mode = "danger-full-access"
