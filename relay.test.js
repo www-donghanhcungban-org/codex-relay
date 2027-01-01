@@ -121,3 +121,104 @@ test('offline report counts active sessions and distinguishes stale resets',t=>{
   assert.equal(pins.counts().get('default'),1)
   assert.equal(report(data,pins.counts(),501)[0]['Trạng thái'],'Cần cập nhật')
 })
+
+import handoff from './handoff.cjs'
+test('handoff only reads the latest failed CLI turn and conversation text',t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'handoff-'))
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+  const file=path.join(dir,'session.jsonl')
+  const write=(type,payload)=>fs.appendFileSync(file,JSON.stringify({type,payload})+'\n')
+  write('session_meta',{cwd:dir,source:'cli',id:'01a2b4fc-656b-7e63-9c71-c13af8a475e2'})
+  for(const role of ['user','developer','assistant']) write('response_item',{type:'message',role,content:[{text:role}]})
+  write('response_item',{type:'function_call_output',output:'private'})
+  write('event_msg',{type:'task_complete',error:{codex_error_info:'usage_limit_exceeded'}})
+  write('event_msg',{type:'item_completed'})
+  assert.deepEqual(handoff.transcript(handoff.readFailure(file).lines),[{role:'user',text:'user'},{role:'assistant',text:'assistant'}])
+  write('event_msg',{type:'task_started'})
+  assert.equal(handoff.readFailure(file),undefined)
+})
+
+import monitor from './monitor.cjs'
+function scenario(t) {
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'relay-auto-'))
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+  const date=new Date()
+  const folder=path.join(dir,'sessions',date.getFullYear()+'',String(date.getMonth()+1).padStart(2,'0'),String(date.getDate()).padStart(2,'0'))
+  fs.mkdirSync(folder,{recursive:true})
+  const file=path.join(folder,'rollout-test.jsonl')
+  const write=(type,payload)=>fs.appendFileSync(file,JSON.stringify({type,payload})+'\n')
+  write('session_meta',{timestamp:date.toISOString(),cwd:dir,id:'01a2b4fc-656b-7e63-9c71-c13af8a475e2',source:'cli'})
+  write('response_item',{type:'message',role:'user',content:[{text:'tiếp tục'}]})
+  const fail=(code='usage_limit_exceeded')=>write('event_msg',{type:'task_complete',turn_id:'01a2b539-a858-7282-ae37-55cf5a576bae',error:{codex_error_info:code}})
+  const tabs=[],calls=[]
+  const opts={dir,file,account:'a',call:async(action,id)=>{calls.push([action,id]);return {account:'b'}},open:(...args)=>tabs.push(args)}
+  return {dir,file,write,fail,tabs,calls,opts}
+}
+test('quota handoff keeps the cwd, lease and previous conversation exactly once',async t=>{
+  const {dir,file,fail,tabs,calls,opts}=scenario(t)
+  assert.deepEqual(monitor.discover(dir,dir,Date.now()-2000),[file])
+  assert.deepEqual(monitor.discover(dir,os.tmpdir(),Date.now()-2000),[])
+  opts.previous=path.join(dir,'prior.json')
+  fs.writeFileSync(opts.previous,JSON.stringify([{role:'user',text:'prior'}]))
+  fail()
+  await Promise.all([monitor.transfer(opts),monitor.transfer(opts)])
+  assert.equal(tabs.length,1)
+  const [cwd,account,history,session]=tabs[0]
+  assert.equal(cwd,dir)
+  assert.equal(account,'b')
+  assert.equal(session,calls[0][1])
+  assert.deepEqual(JSON.parse(fs.readFileSync(history)).map(m=>m.text),['prior','tiếp tục'])
+  assert.equal(calls.filter(([act])=>act==='release').length,1)
+})
+test('monitor ignores ordinary failures, retries capacity and stops on handoff',async t=>{
+  const {file,fail,tabs,calls,opts}=scenario(t)
+  const w=monitor.watch({file,interval:60000,run:()=>monitor.transfer(opts)})
+  t.after(w.stop)
+  fail('network_error')
+  await w.tick()
+  assert.equal(calls.length,0)
+  fail()
+  assert.equal(await monitor.transfer({...opts,call:async()=>({account:'a'})}),'retry')
+  await assert.rejects(monitor.transfer({...opts,call:async()=>{throw Error('no_capacity')}}))
+  assert.equal(tabs.length,0)
+  await w.tick()
+  await w.tick()
+  assert.equal(tabs.length,1)
+})
+test('new user turn during lease cancels automatic continuation',async t=>{
+  const {write,fail,tabs,opts}=scenario(t)
+  fail()
+  opts.call=async action=>{
+    if(action==='lease') write('event_msg',{type:'task_started'})
+    return {account:'b'}
+  }
+  assert.equal(await monitor.transfer(opts),'idle')
+  assert.equal(tabs.length,0)
+})
+test('failed terminal launch releases the reservation and can retry',async t=>{
+  const {fail,opts,tabs,calls}=scenario(t)
+  fail()
+  await assert.rejects(monitor.transfer({...opts,open:()=>{throw Error('wt')}}))
+  assert.equal(calls.at(-1)[0],'release')
+  await monitor.transfer(opts)
+  assert.equal(tabs.length,1)
+})
+
+import {groupProfiles} from './codex.js'
+test('handoff avoids the failed identity even before quota catches up',()=>{
+  const rows=groupProfiles([row('a',99,99),row('alias',100,100),b],n=>n==='b'?2:1)
+  assert.equal(route(rows,null,'a',new Set(),'a').account,'b')
+  assert.equal(route(rows,null,'a',new Set(['alias'])).account,'b')
+  rows[0].week.left=0
+  assert.equal(route(rows,'a','alias').account,'b')
+  assert.equal(route(rows.slice(0,2),'a','alias').error,'no_capacity')
+})
+test('fresh read replaces a stale weekly limit before reset',async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'relay-refresh-'))
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+  const check=quotaCache(dir,()=>100)
+  await check('a',async()=>row('a',5,0))
+  const result=await check('a',async()=>row('a',99,99),{fresh:true})
+  assert.equal(result.retryAt,null)
+  assert.equal(result.week.left,99)
+})

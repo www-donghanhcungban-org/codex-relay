@@ -1,3 +1,4 @@
+import {scheduler} from './stagger.js'
 import {savedRows,report} from './report.js'
 import {route,assignments} from './sessions.js'
 import {randomUUID} from 'node:crypto'
@@ -80,7 +81,7 @@ export function server(secret,check=snapshot,execute=ask,pins=assignments(path.j
     try {
       const state=await read()
       const previous=pins.get(session)
-      const decision=route(state.rows,previous,state.selected,pins.occupied())
+      const decision=route(state.rows,previous,state.selected,pins.occupied(),req.url==='/lease'?body.failed:undefined)
       if(decision.error) return reply(decision.status,{session,...decision})
       account=decision.account
       if(ctl.signal.aborted) return
@@ -107,13 +108,15 @@ async function main() {
     return
   }
   const secret=key()
+  const stagger=scheduler(dir)
   if(action==='serve') {
     const svc=server(secret)
     svc.on('error',e=>{console.error(e.code);process.exitCode=1})
-    svc.listen(port,'127.0.0.1')
+    svc.listen(port,'127.0.0.1',()=>stagger.start())
     return
   }
-  if(!['status','quota','ask','lease','release','touch'].includes(action)) throw Error('codex-relay status | report | quota | ask [--session id] [text] | release id')
+  if(action==='stagger') stagger.command(args[0])
+  if(!['stagger','status','quota','ask','lease','release','touch'].includes(action)) throw Error('codex-relay status | report | stagger [on|off|status] | quota | ask [--session id] [text] | release id')
   const headers={authorization:'Bearer '+secret,'content-type':'application/json'}
   const health=()=>fetch(origin+'/health',{headers,signal:AbortSignal.timeout(2000)}).then(r=>r.json())
   let state
@@ -124,11 +127,12 @@ async function main() {
     for(let i=0;i<25&&!state;i++) {await delay(120);state=await health().catch(()=>null)}
   }
   if(state?.service!=='codex-relay') throw Error('Relay unavailable on 127.0.0.1:8317')
+  if(action==='stagger') return stagger.report(savedRows(path.join(dir,'quota')))
   if(action==='status') return console.log(JSON.stringify(state))
   const opts={headers}
   if(['lease','release','touch'].includes(action)) {
     opts.method='POST'
-    opts.body=JSON.stringify({session:args[0]})
+    opts.body=JSON.stringify({session:args[0],failed:args[1]})
   }
   if(action==='ask') {
     let session=process.env.CODEX_RELAY_SESSION||process.env.WT_SESSION?.replace(/[{}]/g,'')

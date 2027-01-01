@@ -4,7 +4,7 @@ import path from 'node:path'
 import {pick,retryAt} from './codex.js'
 
 // Only a confirmed empty window releases a session's assignment.
-export function route(rows,previous,preferred,occupied=new Set()) {
+export function route(rows,previous,preferred,occupied=new Set(),failed) {
   if(previous) {
     const pinned=rows.find(r=>r.name===previous)
     if(!pinned || pinned.error) return {status:503,error:'pinned_unavailable',account:previous}
@@ -13,8 +13,15 @@ export function route(rows,previous,preferred,occupied=new Set()) {
       return {account:previous}
     }
   }
-  const free=rows.filter(r=>!occupied.has(r.name))
-  const next=pick(free,preferred)??pick(rows,preferred)
+  const group=r=>r.group??r.name
+  const busy=new Set(rows.filter(r=>occupied.has(r.name)).map(group))
+  const excluded=new Set(rows.filter(r=>r.name===failed ||
+    (!r.error && (r.hour.left===0 || r.week.left===0))).map(group))
+  const eligible=rows.filter(r=>!excluded.has(group(r)))
+  const free=eligible.filter(r=>!busy.has(group(r)))
+  // The monitor verifies a reset before reusing the original profile.
+  const next=pick(free,preferred)??pick(eligible,preferred)??
+    (failed ? pick(rows.filter(r=>r.name===failed),preferred) : undefined)
   if(next) return {account:next.name}
   return {status:rows.some(r=>r.error)?503:429,error:'no_capacity',retryAt:retryAt(rows)}
 }

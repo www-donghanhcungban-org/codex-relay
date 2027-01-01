@@ -26,8 +26,12 @@ const check=`const cache = path.join(root,'..','.codex-relay','quota','profile-'
      try { saved=JSON.parse(fs.readFileSync(cache,'utf8')); } catch {}
      const windows = saved?.name===name && saved.retryAt>Date.now()/1000
        ? {300:saved.hour.left,10080:saved.week.left} : await query(name);`
-if(updated.includes(queryLine)) {
-  const tmp=manager+'.cache-'+process.pid
-  fs.writeFileSync(tmp,updated.replace(queryLine,check),{flag:'wx'})
+// Remove the old quota shortcut on previously connected selectors.
+const migrated=updated.replace(check,queryLine)
+  .replace("const sharedLogin = s => !['default','account5'].includes(s);",
+           "const sharedLogin = s => s !== 'default';")
+if(migrated!==updated) {
+  const tmp=manager+'.quota-'+process.pid
+  fs.writeFileSync(tmp,migrated,{flag:'wx'})
   fs.renameSync(tmp,manager)
 }

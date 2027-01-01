@@ -10,12 +10,14 @@ export function resumeTime(row) {
 
 export function quotaCache(directory,now=()=>Math.floor(Date.now()/1000)) {
   fs.mkdirSync(directory,{recursive:true,mode:0o700})
-  return async (name,query)=>{
+  return async (name,query,{fresh=false}={})=>{
     const file=path.join(directory,'profile-'+name+'.json')
-    let old
-    try {old=JSON.parse(fs.readFileSync(file,'utf8'))}
-    catch(e) {if(e.code!=='ENOENT') return {name,error:'cache_unreadable'}}
-    if(old?.name===name && old.retryAt>now()) return {...old,cached:true}
+    if(!fresh) {
+      let old
+      try {old=JSON.parse(fs.readFileSync(file,'utf8'))}
+      catch(e) {if(e.code!=='ENOENT') return {name,error:'cache_unreadable'}}
+      if(old?.name===name && old.retryAt>now()) return {...old,cached:true}
+    }
     const row=await query(name)
     if(row.error) return row
     const checkedAt=now()

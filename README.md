@@ -23,7 +23,16 @@ Trên máy đã có bộ chọn ~/.codex-account/account.js tương thích, đ�
 
 - Lệnh codex mới trên Windows và WSL đăng ký một phiên với relay, giữ hồ sơ cho tiến trình CLI và trả chỗ khi thoát. Phiên mở từ trước và các lệnh resume, fork hoặc đã đặt CODEX_HOME không được tự chuyển sang relay. Đặt CODEX_RELAY_DISABLED=1 để dùng lại cách chọn cũ.
 - Phiên CLI gốc duy trì đăng ký mỗi 5 phút. Sau 30 phút không có tín hiệu, tài khoản được coi là rảnh để phân bổ. Việc này cũng áp dụng cho một phiên API không hoạt động. Dùng codex-relay release du-an-a để trả chỗ ngay và xóa liên kết. Gọi lại mã cũ sau thời gian rảnh vẫn ưu tiên hồ sơ trước đó nếu chưa release.
-- Khi CLI gốc hết hạn mức, mở phiên mới để nhận tài khoản khác. Không thay thông tin đăng nhập trong tiến trình đang chạy.
+- Các phiên tương tác mới tự theo dõi lỗi hết hạn mức. Đặt CODEX_RELAY_AUTO=0 trước khi chạy codex để tắt tính năng này.
+
+## Tự tiếp tục khi hết hạn mức
+
+Trên Windows và WSL Ubuntu có Windows Terminal (wt.exe), trình khởi chạy theo dõi nhật ký JSONL của phiên CLI trong thư mục làm việc. Khi lượt gần nhất kết thúc với usage_limit_exceeded, relay giữ chỗ trên hồ sơ còn hạn mức và mở tab mới đúng thư mục. Phiên mới tự nhận yêu cầu đọc bản bàn giao, kiểm tra trạng thái dự án rồi tiếp tục việc còn dở. Cửa sổ cũ vẫn mở. Tránh tiếp tục cùng việc ở cả hai tab.
+
+- Chỉ dùng với các tài khoản được phép chia sẻ nội dung dự án. Bản bàn giao lưu ở ~/.codex-relay/handoffs của môi trường chạy CLI, chứa tin nhắn văn bản của người dùng và trợ lý, có thể chứa dữ liệu nhạy cảm. Các tệp này được giữ lại cho những lần chuyển tiếp sau. Khi công việc đã xong, có thể tự xóa bản bàn giao.
+- Phiên mới có ID riêng, dùng cấu hình của hồ sơ đích. Không sao chép thông tin đăng nhập, nhật ký công cụ hoặc tiến trình đang chạy. Lần đầu dùng một thư mục trên hồ sơ đích, Codex có thể yêu cầu xác nhận tin cậy.
+- Kiểm tra khoảng 4 giây một lần. Nếu chưa cấp được hồ sơ, thử lại sau khoảng 30 giây khi phiên cũ còn mở. Hủy chuyển nếu đã có lượt khác trước lúc cấp xong. Một lỗi chỉ tạo một tệp bàn giao. Nếu không xác định được duy nhất một nhật ký mới cùng thư mục, relay không đoán phiên.
+- Chỉ áp dụng cho CLI tương tác chạy qua bộ chọn, không áp dụng cho codex exec, resume, fork, CLI chỉ định CODEX_HOME hay API /ask. Không tự gửi lại nguyên lệnh đã chạy. Dịch vụ HTTP không cần khởi động lại khi cập nhật trình khởi chạy.
 
 ## Phiên và hạn mức
 
@@ -36,9 +45,23 @@ Trên máy đã có bộ chọn ~/.codex-account/account.js tương thích, đ�
 
 ## Giờ reset
 
-Dùng codex-relay report để đọc số phiên và quota đã lưu theo giờ Việt Nam mà không gọi mạng. Dùng codex-relay quota để kiểm tra lại hồ sơ đủ điều kiện. Relay lưu dữ liệu dưới ~/.codex-relay/quota và bỏ qua tài khoản hết hạn mức tới thời điểm resetsAt. Nếu cả hai cửa sổ hết thì chờ mốc muộn hơn. Khi thiếu mốc tin cậy, chờ 60 giây trước khi kiểm tra quota. Sau giờ reset, chỉ sử dụng khi lần kiểm tra kế tiếp xác nhận còn hạn mức. Không có tác vụ thăm dò định kỳ.
+Dùng `codex-relay report` để xem dữ liệu đã lưu. Khi chọn tài khoản hoặc chạy `codex-relay quota`, Relay kiểm tra trực tiếp cả hạn mức 5 giờ và tuần. Các hồ sơ có cùng tài khoản và người dùng được tính chung khi phân phiên và chuyển việc.
+
+Chạy lại `node connect.cjs` trên Windows để cập nhật bộ chọn dùng chung với WSL. TK5 dùng chung đăng nhập với Windows khi tạo liên kết mới. Nếu WSL đã có tệp đăng nhập riêng, hãy sao lưu và kiểm tra liên kết trước khi sử dụng. Trình kết nối giữ nguyên các tệp đăng nhập hiện có.
 
 Giao thức tham khảo [Codex App Server](https://learn.chatgpt.com/docs/app-server) và [Codex non-interactive mode](https://learn.chatgpt.com/docs/non-interactive-mode).
+
+## Kích hoạt khung 5 giờ cách nhau ít nhất 15 phút
+
+    codex-relay stagger on
+    codex-relay stagger status
+    codex-relay stagger off
+
+Lịch chạy trong dịch vụ Windows, WSL dùng chung. Lệnh on bật lịch cho tất cả hồ sơ hiện có và lưu lựa chọn qua các lần khởi động. Lệnh off ngừng lên lịch mới. Lệnh status đọc lịch dự kiến theo dữ liệu đã lưu, giờ Việt Nam. Khi cập nhật từ phiên bản cũ cần khởi động lại dịch vụ một lần.
+
+Khi đến lượt, relay kiểm tra lại quota và chỉ gửi một yêu cầu trả lời OK bằng codex exec tạm thời nếu khung 5 giờ còn 100%, tuần còn hạn mức và hồ sơ không bị chặn. Lượt này tiêu hao hạn mức, không dùng nội dung dự án. Relay tự chạy tiếp các chu kỳ khi dịch vụ hoạt động, kể cả lúc không mở tab Codex. Máy ngủ hoặc mất mạng có thể làm lịch trễ. Giờ reset thực tế do máy chủ ghi nhận.
+
+Các lần tự kích hoạt cách nhau ít nhất 900 giây. Lượt dùng thủ công không phải chờ. Nếu khung đã được dùng, relay chờ đến mốc reset tiếp theo. Nếu lệnh kích hoạt gặp lỗi chưa rõ đã tính lượt hay chưa, relay ghi failed và tránh gửi lại trong 5 giờ. Tệp ~/.codex-relay/stagger.json lưu thời gian và kết quả từng hồ sơ. Trạng thái sent cho biết lệnh hoàn tất, dùng codex-relay quota để xem hạn mức thực tế.
 
 ## HTTP
 

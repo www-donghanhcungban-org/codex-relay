@@ -74,11 +74,30 @@ function quota(name) {
   })
 }
 
+// Keep identifiers local. Only expose the first profile name of each group.
+export function groupProfiles(rows,identity) {
+  const groups=new Map()
+  return rows.map(row=>{
+    const id=identity(row.name)
+    if(!id) return row
+    if(!groups.has(id)) groups.set(id,row.name)
+    return {...row,group:groups.get(id)}
+  })
+}
+
+function identity(name) {
+  try {
+    const tokens=JSON.parse(fs.readFileSync(path.join(home(name),'auth.json'),'utf8')).tokens
+    const claims=JSON.parse(Buffer.from(tokens.id_token.split('.')[1],'base64url'))
+    if(tokens.account_id && claims.sub) return JSON.stringify([tokens.account_id,claims.sub])
+  } catch {}
+}
+
 export async function snapshot() {
   const dirs=fs.existsSync(profiles)?fs.readdirSync(profiles,{withFileTypes:true}):[]
   const names=['default',...dirs.filter(d=>d.isDirectory() && /^[a-zA-Z0-9_-]{1,40}$/.test(d.name) && d.name!=='default').map(d=>d.name)]
   const cached=quotaCache(path.join(os.homedir(),'.codex-relay','quota'))
-  const rows=await Promise.all(names.map(name=>cached(name,quota)))
+  const rows=groupProfiles(await Promise.all(names.map(name=>cached(name,quota,{fresh:true}))),identity)
   let active
   try { active=fs.readFileSync(path.join(root,'active'),'utf8').trim() } catch {}
   return {rows,selected:pick(rows,active)?.name??null,retryAt:retryAt(rows)}
